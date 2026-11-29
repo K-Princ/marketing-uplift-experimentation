@@ -28,7 +28,7 @@ DATA_PATH = (
 
 @pytest.fixture(scope="module")
 def experiment_data():
-    """Load and prepare the experiment dataset once for this module."""
+    """Load and prepare the experiment dataset once."""
     df = load_raw_data(DATA_PATH)
 
     experiment_df = filter_experiment_groups(df)
@@ -128,27 +128,22 @@ def test_preprocessor_transformation(split_data):
 def test_save_and_load_preprocessor(split_data, tmp_path):
     X_train, X_test, _, _, _, _ = split_data
 
-    # Fit the original transformer on training data.
     preprocessor = build_preprocessor()
 
     original_test_output = preprocessor.fit(
         X_train
     ).transform(X_test)
 
-    # Save the fitted transformer.
     model_path = tmp_path / "preprocessor.joblib"
 
     save_preprocessor(preprocessor, model_path)
 
     assert model_path.exists()
 
-    # Load the saved transformer.
     loaded_preprocessor = load_preprocessor(model_path)
 
-    # Transform the same test data again.
     loaded_test_output = loaded_preprocessor.transform(X_test)
 
-    # Both transformations must produce identical results.
     np.testing.assert_allclose(
         original_test_output,
         loaded_test_output,
@@ -160,3 +155,79 @@ def test_load_preprocessor_missing_file(tmp_path):
 
     with pytest.raises(FileNotFoundError):
         load_preprocessor(missing_path)
+
+
+def test_train_test_split_is_reproducible(experiment_data):
+    """
+    Verify that identical split settings produce identical
+    training and testing customer indices.
+    """
+    X, treatment, outcomes = experiment_data
+
+    first_split = train_test_split(
+        X,
+        treatment,
+        outcomes,
+        test_size=0.20,
+        random_state=42,
+        stratify=treatment,
+    )
+
+    second_split = train_test_split(
+        X,
+        treatment,
+        outcomes,
+        test_size=0.20,
+        random_state=42,
+        stratify=treatment,
+    )
+
+    X_train_1, X_test_1 = first_split[0], first_split[1]
+    X_train_2, X_test_2 = second_split[0], second_split[1]
+
+    assert X_train_1.index.equals(X_train_2.index)
+    assert X_test_1.index.equals(X_test_2.index)
+
+
+def test_features_treatment_and_outcomes_remain_aligned(
+    experiment_data,
+    split_data,
+):
+    """
+    Verify that features, treatment assignments, and outcomes
+    retain the same customer indices before and after splitting.
+    """
+    X, treatment, outcomes = experiment_data
+
+    (
+        X_train,
+        X_test,
+        T_train,
+        T_test,
+        Y_train,
+        Y_test,
+    ) = split_data
+
+    # Original data alignment
+    assert X.index.equals(treatment.index)
+    assert X.index.equals(outcomes.index)
+
+    # Training data alignment
+    assert X_train.index.equals(T_train.index)
+    assert X_train.index.equals(Y_train.index)
+
+    # Testing data alignment
+    assert X_test.index.equals(T_test.index)
+    assert X_test.index.equals(Y_test.index)
+
+    # No overlap between training and testing customers
+    assert set(X_train.index).isdisjoint(set(X_test.index))
+
+    # Every original customer appears in exactly one split
+    combined_indices = set(X_train.index).union(set(X_test.index))
+
+    assert combined_indices == set(X.index)
+
+
+if __name__ == "__main__":
+    pytest.main([__file__, "-v"])
