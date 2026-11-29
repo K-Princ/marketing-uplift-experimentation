@@ -28,3 +28,6 @@ Thumbs.db
 
 # IDE
 .vscode/
+
+# Python package installation metadata
+*.egg-info/
