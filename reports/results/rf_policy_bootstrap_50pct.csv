@@ -1,0 +1,2 @@
+targeting_fraction,customers_selected,model_incremental_conversions,random_expected_incremental_conversions,model_advantage,bootstrap_mean_advantage,bootstrap_standard_error,confidence_level,confidence_interval_lower,confidence_interval_upper,bootstrap_probability_positive,n_bootstrap,treatment_probability
+0.5000586647893934,4262,46.0,27.003167898627247,18.996832101372753,19.211311979349993,8.967303691538431,0.95,1.9957644022057948,36.02235128475875,0.9825,2000,0.5
