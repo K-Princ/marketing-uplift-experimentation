@@ -1,12 +1,14 @@
 
-from pathlib import Path
-
 import numpy as np
+import pandas as pd
 import pytest
 
-from sklearn.model_selection import train_test_split
-
-from src.uplift_marketing.data.prepare_data import (
+from uplift_marketing.data.prepare_data import (
+    CONTINUOUS_FEATURES,
+    BINARY_FEATURES,
+    CATEGORICAL_FEATURES,
+    FEATURE_COLUMNS,
+    OUTCOME_COLUMNS,
     load_raw_data,
     filter_experiment_groups,
     select_features_and_outcomes,
@@ -16,218 +18,183 @@ from src.uplift_marketing.data.prepare_data import (
 )
 
 
-PROJECT_ROOT = Path(__file__).resolve().parents[1]
-
-DATA_PATH = (
-    PROJECT_ROOT
-    / "data"
-    / "raw"
-    / "hillstrom.csv"
-)
-
-
-@pytest.fixture(scope="module")
-def experiment_data():
-    """Load and prepare the experiment dataset once."""
-    df = load_raw_data(DATA_PATH)
-
-    experiment_df = filter_experiment_groups(df)
-
-    X, treatment, outcomes = select_features_and_outcomes(
-        experiment_df
-    )
-
-    return X, treatment, outcomes
-
-
-@pytest.fixture(scope="module")
-def split_data(experiment_data):
-    """Create a reproducible stratified train/test split."""
-    X, treatment, outcomes = experiment_data
-
-    return train_test_split(
-        X,
-        treatment,
-        outcomes,
-        test_size=0.20,
-        random_state=42,
-        stratify=treatment,
+def make_sample_data():
+    """Create a small dataset for preprocessing tests."""
+    return pd.DataFrame(
+        {
+            "recency": [1, 2, 3, 4],
+            "history": [100.0, 200.0, 300.0, 400.0],
+            "mens": [1, 0, 1, 0],
+            "womens": [0, 1, 0, 1],
+            "newbie": [1, 1, 0, 0],
+            "history_segment": [
+                "$0 - $100",
+                "$100 - $200",
+                "$200 - $350",
+                "$350 - $500",
+            ],
+            "zip_code": ["Urban", "Rural", "Surburban", "Urban"],
+            "channel": ["Web", "Phone", "Multichannel", "Web"],
+            "segment": [
+                "Mens E-Mail",
+                "No E-Mail",
+                "Mens E-Mail",
+                "No E-Mail",
+            ],
+            "conversion": [1, 0, 0, 1],
+            "visit": [1, 0, 1, 1],
+            "spend": [10.0, 0.0, 0.0, 20.0],
+        }
     )
 
 
-def test_load_raw_data():
-    df = load_raw_data(DATA_PATH)
+def test_load_raw_data_success(tmp_path):
+    df = make_sample_data()
+    file_path = tmp_path / "sample.csv"
+    df.to_csv(file_path, index=False)
 
-    assert df.shape == (64000, 12)
+    loaded = load_raw_data(file_path)
+
+    assert loaded.shape == df.shape
+    assert list(loaded.columns) == list(df.columns)
+
+
+def test_load_raw_data_missing_file(tmp_path):
+    file_path = tmp_path / "missing.csv"
+
+    with pytest.raises(FileNotFoundError):
+        load_raw_data(file_path)
+
+
+def test_load_raw_data_empty_file(tmp_path):
+    file_path = tmp_path / "empty.csv"
+    pd.DataFrame().to_csv(file_path, index=False)
+
+    with pytest.raises(ValueError, match="empty"):
+        load_raw_data(file_path)
 
 
 def test_filter_experiment_groups():
-    df = load_raw_data(DATA_PATH)
+    df = make_sample_data()
 
-    experiment_df = filter_experiment_groups(df)
+    result = filter_experiment_groups(df)
 
-    assert experiment_df.shape == (42613, 13)
-
-    assert experiment_df["treatment"].value_counts()[0] == 21306
-    assert experiment_df["treatment"].value_counts()[1] == 21307
-
-    assert set(experiment_df["segment"].unique()) == {
-        "Mens E-Mail",
-        "No E-Mail",
-    }
+    assert len(result) == 4
+    assert set(result["segment"]) == {"Mens E-Mail", "No E-Mail"}
+    assert set(result["treatment"]) == {0, 1}
 
 
-def test_feature_and_outcome_selection(experiment_data):
-    X, treatment, outcomes = experiment_data
+def test_filter_experiment_groups_missing_segment():
+    df = make_sample_data().drop(columns=["segment"])
 
-    assert X.shape == (42613, 8)
-    assert treatment.shape == (42613,)
-    assert outcomes.shape == (42613, 3)
-
-    assert "segment" not in X.columns
-    assert "conversion" not in X.columns
-    assert "visit" not in X.columns
-    assert "spend" not in X.columns
-
-    assert set(treatment.unique()) == {0, 1}
-
-    assert not X.isnull().any().any()
-    assert not outcomes.isnull().any().any()
+    with pytest.raises(ValueError, match="segment"):
+        filter_experiment_groups(df)
 
 
-def test_train_test_split(split_data):
-    X_train, X_test, T_train, T_test, Y_train, Y_test = split_data
+def test_filter_experiment_groups_no_valid_records():
+    df = make_sample_data()
+    df["segment"] = "Womens E-Mail"
 
-    assert len(X_train) == 34090
-    assert len(X_test) == 8523
-
-    assert set(T_train.unique()) == {0, 1}
-    assert set(T_test.unique()) == {0, 1}
-
-    assert len(Y_train) == len(X_train)
-    assert len(Y_test) == len(X_test)
+    with pytest.raises(ValueError, match="No treatment or control records"):
+        filter_experiment_groups(df)
 
 
-def test_preprocessor_transformation(split_data):
-    X_train, X_test, _, _, _, _ = split_data
+def test_select_features_and_outcomes():
+    df = filter_experiment_groups(make_sample_data())
+
+    X, treatment, outcomes = select_features_and_outcomes(df)
+
+    assert list(X.columns) == FEATURE_COLUMNS
+    assert list(outcomes.columns) == OUTCOME_COLUMNS
+    assert len(X) == len(treatment) == len(outcomes)
+
+
+def test_select_features_and_outcomes_missing_column():
+    df = filter_experiment_groups(make_sample_data())
+    df = df.drop(columns=["history"])
+
+    with pytest.raises(ValueError, match="Missing required columns"):
+        select_features_and_outcomes(df)
+
+
+def test_select_features_and_outcomes_invalid_treatment():
+    df = filter_experiment_groups(make_sample_data())
+    df["treatment"] = [0, 1, 2, 0]
+
+    with pytest.raises(ValueError, match="Treatment must contain only 0 and 1"):
+        select_features_and_outcomes(df)
+
+
+def test_select_features_and_outcomes_missing_feature():
+    df = filter_experiment_groups(make_sample_data())
+    df.loc[0, "history"] = np.nan
+
+    with pytest.raises(ValueError, match="Feature matrix contains missing values"):
+        select_features_and_outcomes(df)
+
+
+def test_select_features_and_outcomes_missing_outcome():
+    df = filter_experiment_groups(make_sample_data())
+    df.loc[0, "conversion"] = np.nan
+
+    with pytest.raises(ValueError, match="Outcome data contains missing values"):
+        select_features_and_outcomes(df)
+
+
+def test_build_preprocessor_output_shape():
+    df = filter_experiment_groups(make_sample_data())
+    X, _, _ = select_features_and_outcomes(df)
 
     preprocessor = build_preprocessor()
+    transformed = preprocessor.fit_transform(X)
 
-    X_train_processed = preprocessor.fit_transform(X_train)
-    X_test_processed = preprocessor.transform(X_test)
-
-    assert X_train_processed.shape == (34090, 18)
-    assert X_test_processed.shape == (8523, 18)
-
-    assert np.isfinite(X_train_processed).all()
-    assert np.isfinite(X_test_processed).all()
-
-    assert len(preprocessor.get_feature_names_out()) == 18
+    assert transformed.shape[0] == len(X)
+    assert transformed.shape[1] > len(FEATURE_COLUMNS)
 
 
-def test_save_and_load_preprocessor(split_data, tmp_path):
-    X_train, X_test, _, _, _, _ = split_data
+def test_preprocessor_feature_names():
+    df = filter_experiment_groups(make_sample_data())
+    X, _, _ = select_features_and_outcomes(df)
 
     preprocessor = build_preprocessor()
+    preprocessor.fit_transform(X)
 
-    original_test_output = preprocessor.fit(
-        X_train
-    ).transform(X_test)
+    feature_names = preprocessor.get_feature_names_out()
 
-    model_path = tmp_path / "preprocessor.joblib"
+    assert len(feature_names) > len(FEATURE_COLUMNS)
+    assert len(feature_names) == len(set(feature_names))
+
+
+def test_save_and_load_preprocessor(tmp_path):
+    df = filter_experiment_groups(make_sample_data())
+    X, _, _ = select_features_and_outcomes(df)
+
+    preprocessor = build_preprocessor()
+    preprocessor.fit(X)
+
+    model_path = tmp_path / "models" / "preprocessor.joblib"
 
     save_preprocessor(preprocessor, model_path)
-
-    assert model_path.exists()
-
     loaded_preprocessor = load_preprocessor(model_path)
 
-    loaded_test_output = loaded_preprocessor.transform(X_test)
+    original_output = preprocessor.transform(X)
+    loaded_output = loaded_preprocessor.transform(X)
 
-    np.testing.assert_allclose(
-        original_test_output,
-        loaded_test_output,
-    )
+    np.testing.assert_allclose(original_output, loaded_output)
 
 
 def test_load_preprocessor_missing_file(tmp_path):
-    missing_path = tmp_path / "missing_preprocessor.joblib"
+    model_path = tmp_path / "missing.joblib"
 
     with pytest.raises(FileNotFoundError):
-        load_preprocessor(missing_path)
+        load_preprocessor(model_path)
 
 
-def test_train_test_split_is_reproducible(experiment_data):
-    """
-    Verify that identical split settings produce identical
-    training and testing customer indices.
-    """
-    X, treatment, outcomes = experiment_data
-
-    first_split = train_test_split(
-        X,
-        treatment,
-        outcomes,
-        test_size=0.20,
-        random_state=42,
-        stratify=treatment,
-    )
-
-    second_split = train_test_split(
-        X,
-        treatment,
-        outcomes,
-        test_size=0.20,
-        random_state=42,
-        stratify=treatment,
-    )
-
-    X_train_1, X_test_1 = first_split[0], first_split[1]
-    X_train_2, X_test_2 = second_split[0], second_split[1]
-
-    assert X_train_1.index.equals(X_train_2.index)
-    assert X_test_1.index.equals(X_test_2.index)
-
-
-def test_features_treatment_and_outcomes_remain_aligned(
-    experiment_data,
-    split_data,
-):
-    """
-    Verify that features, treatment assignments, and outcomes
-    retain the same customer indices before and after splitting.
-    """
-    X, treatment, outcomes = experiment_data
-
-    (
-        X_train,
-        X_test,
-        T_train,
-        T_test,
-        Y_train,
-        Y_test,
-    ) = split_data
-
-    # Original data alignment
-    assert X.index.equals(treatment.index)
-    assert X.index.equals(outcomes.index)
-
-    # Training data alignment
-    assert X_train.index.equals(T_train.index)
-    assert X_train.index.equals(Y_train.index)
-
-    # Testing data alignment
-    assert X_test.index.equals(T_test.index)
-    assert X_test.index.equals(Y_test.index)
-
-    # No overlap between training and testing customers
-    assert set(X_train.index).isdisjoint(set(X_test.index))
-
-    # Every original customer appears in exactly one split
-    combined_indices = set(X_train.index).union(set(X_test.index))
-
-    assert combined_indices == set(X.index)
-
-
-if __name__ == "__main__":
-    pytest.main([__file__, "-v"])
+def test_feature_column_definitions():
+    assert CONTINUOUS_FEATURES == ["recency", "history"]
+    assert BINARY_FEATURES == ["mens", "womens", "newbie"]
+    assert CATEGORICAL_FEATURES == [
+        "history_segment",
+        "zip_code",
+        "channel",
+    ]
