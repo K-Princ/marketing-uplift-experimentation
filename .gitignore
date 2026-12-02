@@ -31,3 +31,6 @@ Thumbs.db
 
 # Python package installation metadata
 *.egg-info/
+
+# Trained model binaries
+models/*.joblib

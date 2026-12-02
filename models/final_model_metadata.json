@@ -1,0 +1,65 @@
+{
+    "model_name": "RandomForestTLearner",
+    "model_parameters": {
+        "n_estimators": 300,
+        "min_samples_leaf": 20,
+        "max_features": "sqrt",
+        "random_state": 42,
+        "n_jobs": -1
+    },
+    "training_rows": 42613,
+    "treatment_definition": {
+        "treatment": "Mens E-Mail",
+        "control": "No E-Mail"
+    },
+    "outcome": "conversion",
+    "feature_columns": [
+        "recency",
+        "history",
+        "mens",
+        "womens",
+        "newbie",
+        "history_segment",
+        "zip_code",
+        "channel"
+    ],
+    "transformed_feature_count": 18,
+    "transformed_feature_names": [
+        "recency",
+        "history",
+        "mens",
+        "womens",
+        "newbie",
+        "history_segment_1) $0 - $100",
+        "history_segment_2) $100 - $200",
+        "history_segment_3) $200 - $350",
+        "history_segment_4) $350 - $500",
+        "history_segment_5) $500 - $750",
+        "history_segment_6) $750 - $1,000",
+        "history_segment_7) $1,000 +",
+        "zip_code_Rural",
+        "zip_code_Surburban",
+        "zip_code_Urban",
+        "channel_Multichannel",
+        "channel_Phone",
+        "channel_Web"
+    ],
+    "treatment_counts": {
+        "0": 21306,
+        "1": 21307
+    },
+    "conversion_summary": {
+        "0": {
+            "customers": 21306,
+            "conversions": 122,
+            "conversion_rate": 0.005726086548390125
+        },
+        "1": {
+            "customers": 21307,
+            "conversions": 267,
+            "conversion_rate": 0.01253109306800582
+        }
+    },
+    "training_data_file": "hillstrom.csv",
+    "evaluation_note": "The complete eligible dataset was used for final training. Training performance is not an independent evaluation result."
+}
