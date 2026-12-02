@@ -2,7 +2,6 @@
 from pathlib import Path
 
 import pandas as pd
-
 from sklearn.model_selection import train_test_split
 
 from uplift_marketing.data.prepare_data import (
@@ -22,6 +21,10 @@ from uplift_marketing.evaluation.uplift_metrics import (
 
 from uplift_marketing.evaluation.policy_benchmark import (
     evaluate_targeting_policies,
+)
+
+from uplift_marketing.evaluation.targeting_strategies import (
+    evaluate_targeting_strategies,
 )
 
 
@@ -94,7 +97,7 @@ def main():
 
     print("Random Forest training completed.")
 
-    print("\nGenerating test-set uplift predictions...")
+    print("\nGenerating test-set potential outcome predictions...")
 
     mu1, mu0 = model.predict_potential_outcomes(
         X_test_processed
@@ -147,7 +150,7 @@ def main():
     print(f"Negative predictions: {(predicted_uplift < 0).sum()}")
     print(f"Zero predictions: {(predicted_uplift == 0).sum()}")
 
-    print("\nEvaluating targeting policies...")
+    print("\nEvaluating existing uplift targeting benchmark...")
 
     policy_results = evaluate_targeting_policies(
         treatment=treatment_test.to_numpy(),
@@ -161,20 +164,36 @@ def main():
         random_state=42,
     )
 
-    print("\nRANDOM FOREST TARGETING POLICY COMPARISON")
+    print("\nEXISTING UPLIFT POLICY BENCHMARK")
+    print("=" * 110)
+    print(policy_results.to_string(index=False))
+
+    print("\nComparing uplift and treatment-response targeting...")
+
+    strategy_results = evaluate_targeting_strategies(
+        treatment=treatment_test.to_numpy(),
+        outcomes=y_test.to_numpy(),
+        predicted_uplift=predicted_uplift,
+        predicted_treatment_response=mu1,
+        targeting_fractions=[0.1, 0.2, 0.3, 0.5],
+        n_simulations=1000,
+        random_state=42,
+    )
+
+    print("\nTARGETING STRATEGY COMPARISON")
     print("=" * 110)
 
     print(
-        policy_results.to_string(
+        strategy_results.to_string(
             index=False,
             formatters={
                 "targeting_fraction": "{:.0%}".format,
-                "model_incremental_conversions": "{:.3f}".format,
+                "estimated_incremental_conversions": "{:.3f}".format,
                 "random_mean_incremental_conversions": "{:.3f}".format,
                 "random_std_incremental_conversions": "{:.3f}".format,
                 "random_2_5_percentile": "{:.3f}".format,
                 "random_97_5_percentile": "{:.3f}".format,
-                "model_minus_random_mean": "{:.3f}".format,
+                "advantage_vs_random": "{:.3f}".format,
             },
         )
     )
@@ -185,22 +204,28 @@ def main():
     decile_path = output_dir / "rf_t_learner_decile_results.csv"
     curve_path = output_dir / "rf_t_learner_uplift_curve.csv"
     policy_path = output_dir / "rf_targeting_policy_comparison.csv"
+    strategy_path = output_dir / "rf_targeting_strategy_comparison.csv"
 
     evaluation["decile_results"].to_csv(decile_path, index=False)
     evaluation["uplift_curve"].to_csv(curve_path, index=False)
     policy_results.to_csv(policy_path, index=False)
+    strategy_results.to_csv(strategy_path, index=False)
 
     print("\nSaved Random Forest evaluation files:")
     print(decile_path)
     print(curve_path)
     print(policy_path)
+    print(strategy_path)
 
     print("\nRandom Forest evaluation completed successfully!")
 
     return {
         **evaluation,
         "policy_results": policy_results,
+        "strategy_results": strategy_results,
         "predicted_uplift": predicted_uplift,
+        "predicted_treatment_response": mu1,
+        "predicted_control_response": mu0,
     }
 
 

@@ -77,6 +77,7 @@ def render_sidebar():
             "Project Overview",
             "Single Customer Prediction",
             "Batch Customer Prediction",
+            "Business Impact Analysis",
             "Model Information",
         ],
     )
@@ -675,6 +676,396 @@ def render_batch_prediction(artifacts):
 
 
 # ---------------------------------------------------------
+# BUSINESS IMPACT ANALYSIS
+# ---------------------------------------------------------
+
+def render_business_impact():
+    """Display held-out targeting evaluation and illustrative economics."""
+
+    st.title("Business Impact Analysis")
+
+    st.markdown(
+        """
+        Compare uplift targeting and treatment-response targeting against
+        random selection using the saved held-out evaluation results.
+
+        These are experimental IPW policy estimates, not guaranteed campaign
+        outcomes or forecasts for a future audience.
+        """
+    )
+
+    results_path = (
+        PROJECT_ROOT
+        / "reports"
+        / "results"
+        / "rf_targeting_strategy_comparison.csv"
+    )
+
+    if not results_path.exists():
+        st.error(
+            "Targeting comparison results were not found. Run "
+            "`python -m uplift_marketing.evaluation.run_rf_t_learner` "
+            "from the project environment first."
+        )
+        return
+
+    try:
+        results = pd.read_csv(results_path)
+    except (OSError, pd.errors.ParserError, UnicodeDecodeError) as exc:
+        st.error(f"Could not read targeting comparison results: {exc}")
+        return
+
+    required_columns = {
+        "strategy",
+        "targeting_fraction",
+        "customers_selected",
+        "estimated_incremental_conversions",
+        "random_mean_incremental_conversions",
+        "advantage_vs_random",
+    }
+
+    missing_columns = required_columns.difference(results.columns)
+
+    if missing_columns:
+        st.error(
+            "The results file is missing required columns: "
+            f"{sorted(missing_columns)}"
+        )
+        return
+
+    results = results[
+        results["strategy"].isin({"uplift", "treatment_response"})
+    ].copy()
+
+    if results.empty:
+        st.error("No supported targeting strategies were found in the results.")
+        return
+
+    st.warning(
+        "Experimental evaluation only: these estimates come from one "
+        "held-out test split. They are not guaranteed incremental conversions. "
+        "Phase 9 identified sensitivity to training samples and evaluation "
+        "splits. Do not use this page as an autonomous campaign decision."
+    )
+
+    st.subheader("Evaluation context")
+
+    col1, col2, col3 = st.columns(3)
+
+    col1.metric("Held-out test customers", "8,523")
+    col2.metric("Random simulations", "1,000")
+    col3.metric("Evaluation method", "IPW")
+
+    st.caption(
+        "The random benchmark is shared by both model strategies at each "
+        "capacity. Its percentiles describe random-selection variability, "
+        "not confidence intervals for true policy value."
+    )
+
+    st.divider()
+
+    st.subheader("Compare campaign capacities")
+
+    capacities = sorted(
+        results["targeting_fraction"].dropna().unique().tolist()
+    )
+
+    if not capacities:
+        st.error("No valid campaign capacities are available.")
+        return
+
+    default_index = (
+        capacities.index(0.5)
+        if 0.5 in capacities
+        else len(capacities) - 1
+    )
+
+    selected_fraction = st.selectbox(
+        "Campaign contact capacity",
+        options=capacities,
+        index=default_index,
+        format_func=lambda value: f"{value:.0%}",
+    )
+
+    selected = results[
+        np.isclose(results["targeting_fraction"], selected_fraction)
+    ].copy()
+
+    if selected.empty:
+        st.info("No results are available for this campaign capacity.")
+        return
+
+    selected_count = int(selected["customers_selected"].iloc[0])
+
+    random_estimate = float(
+        selected["random_mean_incremental_conversions"].iloc[0]
+    )
+
+    st.markdown(
+        f"At **{selected_fraction:.0%}** capacity, the evaluation selects "
+        f"**{selected_count:,} customers** from the held-out test cohort."
+    )
+
+    comparison = selected[
+        [
+            "strategy",
+            "estimated_incremental_conversions",
+            "random_mean_incremental_conversions",
+            "advantage_vs_random",
+        ]
+    ].copy()
+
+    comparison = comparison.rename(
+        columns={
+            "strategy": "Targeting strategy",
+            "estimated_incremental_conversions": (
+                "Estimated incremental conversions"
+            ),
+            "random_mean_incremental_conversions": (
+                "Random benchmark"
+            ),
+            "advantage_vs_random": "Advantage vs random",
+        }
+    )
+
+    comparison["Targeting strategy"] = comparison[
+        "Targeting strategy"
+    ].replace(
+        {
+            "uplift": "Uplift targeting",
+            "treatment_response": "Treatment-response targeting",
+        }
+    )
+
+    comparison = pd.concat(
+        [
+            comparison,
+            pd.DataFrame(
+                [
+                    {
+                        "Targeting strategy": "Random targeting",
+                        "Estimated incremental conversions": random_estimate,
+                        "Random benchmark": random_estimate,
+                        "Advantage vs random": 0.0,
+                    }
+                ]
+            ),
+        ],
+        ignore_index=True,
+    )
+
+    st.dataframe(
+        comparison.style.format(
+            {
+                "Estimated incremental conversions": "{:+.2f}",
+                "Random benchmark": "{:+.2f}",
+                "Advantage vs random": "{:+.2f}",
+            }
+        ),
+        use_container_width=True,
+        hide_index=True,
+    )
+
+    st.bar_chart(
+        comparison.set_index("Targeting strategy")[
+            ["Estimated incremental conversions"]
+        ],
+        horizontal=True,
+    )
+
+    st.divider()
+
+    st.subheader("Illustrative campaign economics")
+
+    st.markdown(
+        """
+        Enter your own assumptions. No contact cost or contribution margin
+        is assumed by the project.
+
+        Contribution margin means the estimated contribution from one
+        genuinely incremental conversion after variable product costs.
+        """
+    )
+
+    cost_col, margin_col = st.columns(2)
+
+    with cost_col:
+        contact_cost = st.number_input(
+            "Cost per contacted customer",
+            min_value=0.0,
+            value=0.0,
+            step=0.01,
+            help="Cost of sending and handling one campaign contact.",
+        )
+
+    with margin_col:
+        contribution_margin = st.number_input(
+            "Contribution margin per incremental conversion",
+            min_value=0.0,
+            value=0.0,
+            step=1.0,
+            help="Use contribution, not gross revenue, per additional conversion.",
+        )
+
+    campaign_cost = selected_count * contact_cost
+
+    economics_rows = []
+
+    for _, row in selected.iterrows():
+
+        strategy = str(row["strategy"])
+
+        incremental = float(
+            row["estimated_incremental_conversions"]
+        )
+
+        incremental_contribution = (
+            incremental * contribution_margin
+        )
+
+        net_contribution = (
+            incremental_contribution - campaign_cost
+        )
+
+        roi = (
+            net_contribution / campaign_cost
+            if campaign_cost > 0
+            else np.nan
+        )
+
+        economics_rows.append(
+            {
+                "Targeting strategy": (
+                    "Uplift targeting"
+                    if strategy == "uplift"
+                    else "Treatment-response targeting"
+                ),
+                "Estimated incremental conversions": incremental,
+                "Campaign contact cost": campaign_cost,
+                "Estimated incremental contribution": (
+                    incremental_contribution
+                ),
+                "Estimated net contribution": net_contribution,
+                "Illustrative ROI": roi,
+            }
+        )
+
+    random_contribution = (
+        random_estimate * contribution_margin
+    )
+
+    random_net = (
+        random_contribution - campaign_cost
+    )
+
+    random_roi = (
+        random_net / campaign_cost
+        if campaign_cost > 0
+        else np.nan
+    )
+
+    economics_rows.append(
+        {
+            "Targeting strategy": "Random targeting",
+            "Estimated incremental conversions": random_estimate,
+            "Campaign contact cost": campaign_cost,
+            "Estimated incremental contribution": random_contribution,
+            "Estimated net contribution": random_net,
+            "Illustrative ROI": random_roi,
+        }
+    )
+
+    st.metric(
+        "Illustrative campaign contact cost",
+        f"${campaign_cost:,.2f}",
+    )
+
+    economics = pd.DataFrame(economics_rows)
+
+    st.dataframe(
+        economics.style.format(
+            {
+                "Estimated incremental conversions": "{:+.2f}",
+                "Campaign contact cost": "${:,.2f}",
+                "Estimated incremental contribution": "${:,.2f}",
+                "Estimated net contribution": "${:,.2f}",
+                "Illustrative ROI": lambda value: (
+                    "N/A" if pd.isna(value) else f"{value:.1%}"
+                ),
+            }
+        ),
+        use_container_width=True,
+        hide_index=True,
+    )
+
+    if contact_cost == 0.0 or contribution_margin == 0.0:
+        st.info(
+            "Enter non-zero contact cost and contribution margin assumptions "
+            "to make the illustrative economics meaningful. Zero defaults "
+            "are placeholders, not project assumptions."
+        )
+
+    st.caption(
+        "Illustrative net contribution = estimated incremental conversions "
+        "× user-entered contribution margin − campaign contact cost. "
+        "Illustrative ROI = estimated net contribution ÷ campaign contact cost. "
+        "These calculations inherit uncertainty in the IPW estimates and "
+        "exclude fixed campaign costs, taxes, overhead, and downstream value."
+    )
+
+    st.divider()
+
+    st.subheader("Performance across campaign capacities")
+
+    capacity_chart = results.pivot(
+        index="targeting_fraction",
+        columns="strategy",
+        values="advantage_vs_random",
+    ).sort_index()
+
+    capacity_chart = capacity_chart.rename(
+        columns={
+            "uplift": "Uplift targeting",
+            "treatment_response": "Treatment-response targeting",
+        }
+    )
+
+    capacity_chart.index = [
+        f"{value:.0%}" for value in capacity_chart.index
+    ]
+
+    st.markdown(
+        "Estimated advantage over random targeting, in incremental "
+        "conversions. Positive values favor the model-based strategy."
+    )
+
+    st.bar_chart(capacity_chart)
+
+    st.subheader("Interpretation and limitations")
+
+    st.markdown(
+        """
+        - Uplift targeting did not consistently outperform random selection
+          at smaller campaign capacities.
+        - Treatment-response targeting performed better at some capacities.
+        - Uplift targeting showed promising results at 30% and 50% capacity
+          in this particular held-out evaluation.
+        - Random-selection percentiles are not confidence intervals for
+          model superiority.
+        - Phase 9 repeated-training experiments showed sensitivity to
+          training samples and evaluation splits.
+        - A prospective randomized campaign is needed before treating these
+          estimates as evidence of future campaign performance.
+        """
+    )
+
+    st.warning(
+        "Model status: experimental candidate. Use human review and "
+        "prospective randomized validation before any live targeting decision."
+    )
+
+
+# ---------------------------------------------------------
 # MODEL INFORMATION
 # ---------------------------------------------------------
 
@@ -808,6 +1199,10 @@ def main():
     elif page == "Batch Customer Prediction":
 
         render_batch_prediction(artifacts)
+
+    elif page == "Business Impact Analysis":
+
+        render_business_impact()
 
     elif page == "Model Information":
 
