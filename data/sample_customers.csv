@@ -1,0 +1,12 @@
+
+customer_id,recency,history,mens,womens,newbie,history_segment,zip_code,channel
+CUST001,2,727.63,1,0,1,"2) $100 - $200",Urban,Web
+CUST002,6,807.45,0,1,0,"4) $350 - $500",Rural,Phone
+CUST003,3,450.00,1,1,0,"3) $200 - $350",Urban,Multichannel
+CUST004,8,250.00,0,0,1,"2) $100 - $200",Surburban,Web
+CUST005,1,1200.00,1,0,0,"7) $1,000 +",Urban,Phone
+CUST006,5,650.00,0,1,1,"5) $500 - $750",Rural,Multichannel
+CUST007,4,350.00,1,1,0,"4) $350 - $500",Surburban,Web
+CUST008,9,150.00,0,0,1,"2) $100 - $200",Urban,Phone
+CUST009,2,900.00,1,0,0,"6) $750 - $1,000",Rural,Web
+CUST010,7,500.00,0,1,1,"5) $500 - $750",Surburban,Multichannel
